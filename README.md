@@ -1,11 +1,6 @@
 # PadeList — Good people. Great games.
 
-**Live App:** [https://padelist.web.app](https://padelist.web.app)  
-**Public Issue Tracker & Feature Requests:** [https://github.com/asinay/PadeList-community/issues](https://github.com/asinay/PadeList-community/issues)
-
-> [!NOTE]
-> The **PadeList** application source code is maintained in a private repository (`asinay/PadeList`).  
-> **[`asinay/PadeList-community`](https://github.com/asinay/PadeList-community)** is our official **public repository**—automatically kept in sync with this README and our release notes—so **players, Court Captains, and club owners** can report bugs, request features, and follow product updates.
+**Live App:** [https://padelist.web.app](https://padelist.web.app) · **Report an Issue / Request a Feature:** [GitHub Issues](https://github.com/asinay/PadeList-community/issues)
 
 ---
 
