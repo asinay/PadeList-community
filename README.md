@@ -1,43 +1,48 @@
-# PadeList — Good people. Great games.
+<div align="center">
 
-**Live App:** [https://padelist.web.app](https://padelist.web.app) · **Report an Issue / Request a Feature:** [GitHub Issues](https://github.com/asinay/PadeList-community/issues)
+# PadeList
+### Good people. Great games.
+
+Run your padel club without messy WhatsApp polls, spreadsheets, or unbalanced courts.
+
+[![Open PadeList](https://img.shields.io/badge/Live_App-padelist.web.app-004b98?style=for-the-badge)](https://padelist.web.app)
+[![Report a Bug](https://img.shields.io/badge/Report_a_Bug-GitHub_Issues-d97706?style=for-the-badge)](https://github.com/asinay/PadeList-community/issues/new?template=bug_report.md)
+[![Request Feature](https://img.shields.io/badge/Request_a_Feature-Ideas-15803d?style=for-the-badge)](https://github.com/asinay/PadeList-community/issues/new?template=feature_request.md)
+
+</div>
+
+---
+
+## How a PadeList week works
+
+```mermaid
+flowchart LR
+    A["1. Share Weekly Poll<br/>in WhatsApp"] --> B["2. Players Tap In<br/>(No Login Needed)"]
+    B --> C["3. Captain Balances<br/>Courts 1–6 by Level"]
+    C --> D["4. Play, 1-Tap Subs<br/>& Match Scores"]
+```
 
 ---
 
 ## Built for every role on the court
 
-### For Club Owners
-Run your padel community without spreadsheets, fragmented group chats, or expensive software:
-- **Club Hub & Branded Onboarding:** Host your club at its own clean URL with club address, website, regular session schedule, and member approval controls.
-- **Zero-Cost WhatsApp & Email Welcomes:** Customize your club's welcome message and send a 1-tap WhatsApp or email invite as soon as you approve a new player.
-- **Role Management & Audit Trail:** Promote trusted members to Court Captains, review pending join requests, and keep a full audit log of club actions.
-- **Club-Wide Engagement Analytics:** Track poll response rates, partner-request fulfillment, follow-up nudges, and match activity as your community grows.
-
-### For Court Captains
-Replace chaotic WhatsApp polls and manual court-building with a 2-minute weekly workflow:
-- **No-Login Weekly Polls:** Share one link in WhatsApp—players tap **In**, **Maybe**, or **Can't** (no password required to vote). Exact timestamps automatically separate confirmed spots from the waitlist.
-- **Sortable Captain Dashboard:** View confirmed players sorted by **Poll #** or **Level**, see private **partner preference notes**, and nudge non-responders on WhatsApp in 1 tap.
-- **Visual Padel Courts & Auto-Assign:** Balance Courts 1–6 by player rating and mutual partner requests in 1 click, or drag-and-drop players between courts with live 4-player capacity guards.
-- **1-Tap Sub Promotion & Batch Cleanup:** Handle last-minute drops from the waitlist in one tap, and reset test/stale records cleanly with multi-select batch tools.
-
-### For Players
-Less messaging noise, better-balanced games:
-- **1-Tap Weekly Check-In:** Signed-in players don't re-type their name or phone—just tap **In**, **Maybe**, or **Can't** and optionally note a preferred partner.
-- **See Your Court at a Glance:** Visual padel court cards highlight **YOU**, show your teammates' skill levels, and let you request a sub (or undo it) in 1 tap.
-- **Calendar Invites & Match History:** Export upcoming games to Google, Apple, or Outlook Calendar in one click, and browse past sessions in a calendar or timeline view.
-- **Match Score Tracking:** Log scores (including tiebreaks) from weekly sessions or outside ad-hoc games with 1-tap opponent confirmation and W–L stats.
-- **Interactive Skill Onboarding:** A guided 4-step self-assessment and playing-style profile calibrated with your club's level scale.
+| Club Owners | Court Captains | Players |
+| :--- | :--- | :--- |
+| **Branded Club Hub** with schedule, address & website | **No-Login Weekly Polls** with exact timestamp waitlists | **1-Tap Check-In** when signed in (no re-typing) |
+| **1-Tap WhatsApp / Email Welcomes** on player approval | **Sortable Player Table** (`Poll #` or `Level`) + private partner notes | **Visual Court Cards** highlighting **YOU** & teammate levels |
+| **Role Controls & Audit Trail** for captains & members | **Auto-Assign or Drag & Drop** with 4-player court guards | **Calendar Invites** (Google, Apple, Outlook) & history view |
+| **Club Engagement Analytics** as your group grows | **Batch Cleanup & Nudges** for non-responders | **Match Score Tracking** with tiebreaks & opponent confirmation |
 
 ---
 
-## Report a Bug or Request a Feature
+## Feedback & Release Notes
 
-Found something confusing on mobile, spotted a bug, or have an idea that would make game nights smoother?
-
-1. **Report a bug:** [Open a Bug Report](https://github.com/asinay/PadeList-community/issues/new?template=bug_report.md)
-2. **Request a feature:** [Open a Feature Request](https://github.com/asinay/PadeList-community/issues/new?template=feature_request.md)
-3. **Browse release notes:** See [`RELEASE_NOTES.md`](https://github.com/asinay/PadeList-community/blob/main/RELEASE_NOTES.md) or **What's new** inside the app.
+- **Spotted a bug?** [Open a Bug Report](https://github.com/asinay/PadeList-community/issues/new?template=bug_report.md)
+- **Have an idea?** [Open a Feature Request](https://github.com/asinay/PadeList-community/issues/new?template=feature_request.md)
+- **See what shipped:** [`RELEASE_NOTES.md`](https://github.com/asinay/PadeList-community/blob/main/RELEASE_NOTES.md) or **What's new** inside the app
 
 ---
 
-*Built for the people you want to play with.*
+<div align="center">
+  <sub>Built for the people you want to play with.</sub>
+</div>
