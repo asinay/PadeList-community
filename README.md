@@ -1,6 +1,7 @@
 <div align="center">
 
-# PadeList
+<img src="https://padelist.web.app/padelist-logo.png" alt="PadeList" width="220" />
+
 ### Good people. Great games.
 
 Run your padel club without messy WhatsApp polls, spreadsheets, or unbalanced courts.
