@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://padelist.web.app/padelist-logo.png" alt="PadeList" width="220" />
+<img src="assets/padelist-logo-main.svg" alt="PadeList" width="240" />
 
 ### Good people. Great games.
 
