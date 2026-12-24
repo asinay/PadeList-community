@@ -60,7 +60,7 @@ async function exchangeRefreshToken(refreshToken) {
   );
   const data = await res.json();
   if (!res.ok || !data.id_token) {
-    throw new Error("Saved session expired. Run `padelist-mcp login` again.");
+    throw new Error("Saved session expired. Run `npm run login` inside `mcp/` again.");
   }
   return {
     idToken: data.id_token,
@@ -82,11 +82,11 @@ export async function getValidAuthSession() {
   }
   const file = getSessionFilePath();
   if (!fs.existsSync(file)) {
-    throw new Error("Not signed in. Run `padelist-mcp login` in your terminal first.");
+    throw new Error("Not signed in. Run `npm run login` inside `mcp/` in your terminal first.");
   }
   const stored = JSON.parse(fs.readFileSync(file, "utf8"));
   if (!stored?.refreshToken) {
-    throw new Error("Invalid session file. Run `padelist-mcp login` again.");
+    throw new Error("Invalid session file. Run `npm run login` inside `mcp/` again.");
   }
   const refreshed = await exchangeRefreshToken(stored.refreshToken);
   return {
