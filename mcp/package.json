@@ -1,0 +1,21 @@
+{
+  "name": "padelist-mcp",
+  "version": "0.1.0",
+  "description": "Isolated Phase 1 read-only MCP server for PadeList (works on Firebase Spark with zero backend servers; portable to Blaze/Cloud Run).",
+  "type": "module",
+  "bin": {
+    "padelist-mcp": "./src/index.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/index.mjs",
+    "login": "node ./src/index.mjs login",
+    "test": "node ./test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

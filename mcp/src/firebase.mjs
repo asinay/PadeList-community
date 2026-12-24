@@ -1,0 +1,404 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const FIREBASE_PROJECT_ID = process.env.PADELIST_FIREBASE_PROJECT_ID || "padelist-club";
+const FIREBASE_API_KEY = process.env.PADELIST_FIREBASE_API_KEY || "AIzaSyDGyS8h2ALUco_Q5b7EMTIg2a5-NIF2978";
+const DEFAULT_CLUB_SLUG = process.env.PADELIST_CLUB || "padel-boston";
+const DEFAULT_GROUP_SLUG = process.env.PADELIST_GROUP || "padelist";
+
+export function getSessionFilePath() {
+  return path.join(os.homedir(), ".padelist-mcp", "session.json");
+}
+
+export function scopeKeyFor(clubSlug = DEFAULT_CLUB_SLUG, groupSlug = DEFAULT_GROUP_SLUG) {
+  const c = String(clubSlug || DEFAULT_CLUB_SLUG).trim().toLowerCase();
+  const g = String(groupSlug || DEFAULT_GROUP_SLUG).trim().toLowerCase();
+  return `${c}__${g}`;
+}
+
+export async function signInWithEmailPassword(email, password) {
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: String(email).trim(),
+        password: String(password),
+        returnSecureToken: true,
+      }),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok || !data.idToken || !data.refreshToken) {
+    throw new Error(data?.error?.message || "Invalid email or password.");
+  }
+  const session = {
+    email: String(data.email || email).toLowerCase(),
+    localId: data.localId,
+    refreshToken: data.refreshToken,
+    savedAt: new Date().toISOString(),
+  };
+  const file = getSessionFilePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(session, null, 2), { mode: 0o600 });
+  return { ...session, idToken: data.idToken };
+}
+
+async function exchangeRefreshToken(refreshToken) {
+  const res = await fetch(
+    `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok || !data.id_token) {
+    throw new Error("Saved session expired. Run `padelist-mcp login` again.");
+  }
+  return {
+    idToken: data.id_token,
+    refreshToken: data.refresh_token || refreshToken,
+    localId: data.user_id,
+  };
+}
+
+export async function getValidAuthSession() {
+  if (process.env.PADELIST_REFRESH_TOKEN) {
+    const refreshed = await exchangeRefreshToken(process.env.PADELIST_REFRESH_TOKEN);
+    return {
+      ...refreshed,
+      email: (process.env.PADELIST_EMAIL || "").toLowerCase(),
+    };
+  }
+  if (process.env.PADELIST_EMAIL && process.env.PADELIST_PASSWORD) {
+    return signInWithEmailPassword(process.env.PADELIST_EMAIL, process.env.PADELIST_PASSWORD);
+  }
+  const file = getSessionFilePath();
+  if (!fs.existsSync(file)) {
+    throw new Error("Not signed in. Run `padelist-mcp login` in your terminal first.");
+  }
+  const stored = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!stored?.refreshToken) {
+    throw new Error("Invalid session file. Run `padelist-mcp login` again.");
+  }
+  const refreshed = await exchangeRefreshToken(stored.refreshToken);
+  return {
+    ...refreshed,
+    email: String(stored.email || "").toLowerCase(),
+  };
+}
+
+export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug = DEFAULT_GROUP_SLUG } = {}) {
+  const auth = await getValidAuthSession();
+  const key = scopeKeyFor(clubSlug, groupSlug);
+  const clubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/(default)/documents/clubs/${encodeURIComponent(key)}`;
+
+  let clubRes = await fetch(clubUrl, {
+    headers: { Authorization: `Bearer ${auth.idToken}` },
+  });
+  if (!clubRes.ok && groupSlug === "padelist") {
+    const fallbackUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/(default)/documents/clubs/${encodeURIComponent(clubSlug)}`;
+    clubRes = await fetch(fallbackUrl, {
+      headers: { Authorization: `Bearer ${auth.idToken}` },
+    });
+  }
+  if (!clubRes.ok) {
+    throw new Error(`Could not load club "${clubSlug}" (HTTP ${clubRes.status}).`);
+  }
+  const clubDoc = await clubRes.json();
+  const payloadStr = clubDoc?.fields?.payload?.stringValue;
+  if (!payloadStr) {
+    throw new Error(`Club "${clubSlug}" has no data.`);
+  }
+  const club = JSON.parse(payloadStr);
+  const members = (club.members || []).filter((m) => m.status === "active");
+  const me = members.find(
+    (m) =>
+      (auth.email && String(m.email || "").toLowerCase() === auth.email) ||
+      (auth.localId && String(m.id || "") === auth.localId)
+  );
+  if (!me) {
+    throw new Error("Access denied: your account is not an approved active member of this club.");
+  }
+
+  let pollResponses = [];
+  if (club.activePoll?.id) {
+    const respUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/(default)/documents/poll_responses?pageSize=250`;
+    const respRes = await fetch(respUrl, {
+      headers: { Authorization: `Bearer ${auth.idToken}` },
+    }).catch(() => null);
+    if (respRes?.ok) {
+      const list = await respRes.json();
+      pollResponses = (list?.documents || [])
+        .map((d) => {
+          const f = d.fields || {};
+          let choices = {};
+          let slotTimestamps = {};
+          try {
+            choices = JSON.parse((f.choicesJson || f.choices)?.stringValue || "{}");
+          } catch {}
+          try {
+            slotTimestamps = JSON.parse((f.slotTimestampsJson || f.slotTimestamps)?.stringValue || "{}");
+          } catch {}
+          return {
+            pollId: f.pollId?.stringValue || "",
+            voterToken: f.voterToken?.stringValue || "",
+            voterName: f.voterName?.stringValue || "",
+            voterPhone: f.voterPhone?.stringValue || "",
+            choices,
+            slotTimestamps,
+            updatedAt: f.updatedAt?.stringValue || "",
+          };
+        })
+        .filter((r) => r.pollId === club.activePoll.id);
+    }
+  }
+
+  // Strip private/sensitive fields before exposing to MCP tools
+  const safeMembers = members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    role: m.role,
+    level: m.level,
+  }));
+
+  return {
+    clubSlug,
+    groupSlug,
+    me: { id: me.id, name: me.name, role: me.role, level: me.level },
+    members: safeMembers,
+    games: club.games || [],
+    entries: club.entries || [],
+    matchLogs: club.matchLogs || [],
+    activePoll: club.activePoll || null,
+    pollResponses,
+    pollLineups: club.pollLineups || [],
+  };
+}
+
+export async function submitPollVote({
+  clubSlug = DEFAULT_CLUB_SLUG,
+  groupSlug = DEFAULT_GROUP_SLUG,
+  votes,
+} = {}) {
+  const auth = await getValidAuthSession();
+  const ctx = await loadClubContext({ clubSlug, groupSlug });
+  const poll = ctx.activePoll;
+  if (!poll || !poll.id) {
+    throw new Error("No active weekly poll right now.");
+  }
+  if (poll.closed) {
+    throw new Error("This weekly poll is already closed.");
+  }
+
+  const key = scopeKeyFor(clubSlug, groupSlug);
+  const pollId = String(poll.id);
+  const validSlotIds = new Set((poll.slots || []).map((s) => s.id));
+  for (const slotId of Object.keys(votes || {})) {
+    if (!validSlotIds.has(slotId)) {
+      throw new Error(`Unknown poll slot "${slotId}". Valid slots: ${Array.from(validSlotIds).join(", ")}`);
+    }
+  }
+
+  const existing = (ctx.pollResponses || []).find(
+    (r) => String(r.voterName || "").trim().toLowerCase() === String(ctx.me.name || "").trim().toLowerCase()
+  );
+  const voterToken =
+    existing?.voterToken ||
+    `mcp_${String(ctx.me.id || auth.localId || "player").replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const docId = `${pollId}__${voterToken}`;
+  const ts = new Date().toISOString();
+
+  const mergedChoices = { ...(existing?.choices || {}) };
+  const mergedTs = { ...(existing?.slotTimestamps || {}) };
+  for (const [slotId, ans] of Object.entries(votes || {})) {
+    if (mergedChoices[slotId] !== ans) {
+      mergedTs[slotId] = ts;
+    } else if (!mergedTs[slotId]) {
+      mergedTs[slotId] = ts;
+    }
+    mergedChoices[slotId] = ans;
+  }
+
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${auth.idToken}`,
+  };
+  const pingUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/(default)/documents/poll_pings/${encodeURIComponent(docId)}`;
+  const respUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/(default)/documents/poll_responses/${encodeURIComponent(docId)}`;
+
+  const [pingRes, respRes] = await Promise.all([
+    fetch(pingUrl, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        fields: {
+          pollId: { stringValue: pollId },
+          club: { stringValue: key },
+          voterToken: { stringValue: voterToken },
+          choicesJson: { stringValue: JSON.stringify(mergedChoices) },
+          slotTimestampsJson: { stringValue: JSON.stringify(mergedTs) },
+          updatedAt: { stringValue: ts },
+        },
+      }),
+    }),
+    fetch(respUrl, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        fields: {
+          pollId: { stringValue: pollId },
+          club: { stringValue: key },
+          voterToken: { stringValue: voterToken },
+          voterName: { stringValue: ctx.me.name },
+          voterPhone: { stringValue: "" },
+          choicesJson: { stringValue: JSON.stringify(mergedChoices) },
+          slotTimestampsJson: { stringValue: JSON.stringify(mergedTs) },
+          respondedAt: { stringValue: existing?.updatedAt || ts },
+          updatedAt: { stringValue: ts },
+        },
+      }),
+    }),
+  ]);
+
+  if (!respRes.ok) {
+    throw new Error(`Could not save poll vote (HTTP ${respRes.status}).`);
+  }
+  if (!pingRes.ok) {
+    throw new Error(`Could not save poll ping (HTTP ${pingRes.status}).`);
+  }
+
+  return {
+    pollId,
+    title: poll.title,
+    voterName: ctx.me.name,
+    choices: mergedChoices,
+    updatedAt: ts,
+  };
+}
+
+export async function updateLineupReplacement({
+  clubSlug = DEFAULT_CLUB_SLUG,
+  groupSlug = DEFAULT_GROUP_SLUG,
+  slotId,
+  cancel = false,
+  reason = "",
+} = {}) {
+  const auth = await getValidAuthSession();
+  const key = scopeKeyFor(clubSlug, groupSlug);
+  const clubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/(default)/documents/clubs/${encodeURIComponent(key)}`;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const getRes = await fetch(clubUrl, {
+      headers: { Authorization: `Bearer ${auth.idToken}` },
+    });
+    if (!getRes.ok) {
+      throw new Error(`Could not load club "${clubSlug}" (HTTP ${getRes.status}).`);
+    }
+    const clubDoc = await getRes.json();
+    const updateTime = clubDoc?.updateTime;
+    const payloadStr = clubDoc?.fields?.payload?.stringValue;
+    if (!payloadStr || !updateTime) {
+      throw new Error(`Club "${clubSlug}" has no data.`);
+    }
+    const club = JSON.parse(payloadStr);
+    const members = (club.members || []).filter((m) => m.status === "active");
+    const me = members.find(
+      (m) =>
+        (auth.email && String(m.email || "").toLowerCase() === auth.email) ||
+        (auth.localId && String(m.id || "") === auth.localId)
+    );
+    if (!me) {
+      throw new Error("Access denied: your account is not an approved active member of this club.");
+    }
+
+    const lineups = club.pollLineups || [];
+    const targetIdx = lineups.findIndex(
+      (l) =>
+        (!slotId || l.slotId === slotId) &&
+        (l.courts || []).some((c) =>
+          (c.players || []).some(
+            (p) => String(p.name || "").trim().toLowerCase() === String(me.name || "").trim().toLowerCase()
+          )
+        )
+    );
+    if (targetIdx < 0) {
+      throw new Error(
+        slotId
+          ? `You are not in a locked court for slot "${slotId}".`
+          : "You are not currently assigned to any locked court lineup."
+      );
+    }
+
+    const lineup = { ...lineups[targetIdx] };
+    const matchedPlayer = (lineup.courts || [])
+      .flatMap((c) => c.players || [])
+      .find((p) => String(p.name || "").trim().toLowerCase() === String(me.name || "").trim().toLowerCase());
+    const voterToken = matchedPlayer?.voterToken || `member:${me.id}`;
+    const reqs = { ...(lineup.replacementRequests || {}) };
+
+    if (cancel) {
+      delete reqs[voterToken];
+    } else {
+      reqs[voterToken] = {
+        voterToken,
+        playerName: me.name,
+        requestedAt: new Date().toISOString(),
+        reason: String(reason || "").trim(),
+      };
+    }
+    lineup.replacementRequests = reqs;
+    club.pollLineups = lineups.map((l, idx) => (idx === targetIdx ? lineup : l));
+
+    const patchUrl = `${clubUrl}?updateMask.fieldPaths=payload&currentDocument.updateTime=${encodeURIComponent(
+      updateTime
+    )}`;
+    const patchRes = await fetch(patchUrl, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${auth.idToken}`,
+      },
+      body: JSON.stringify({
+        fields: {
+          payload: { stringValue: JSON.stringify(club) },
+        },
+      }),
+    });
+
+    if (patchRes.status === 409 || patchRes.status === 412) {
+      continue;
+    }
+    if (!patchRes.ok) {
+      throw new Error(`Could not update replacement request (HTTP ${patchRes.status}).`);
+    }
+
+    return {
+      slotId: lineup.slotId,
+      slotLabel: lineup.slotLabel,
+      playerName: me.name,
+      status: cancel ? "canceled" : "requested",
+      reason: cancel ? undefined : String(reason || "").trim() || undefined,
+    };
+  }
+  throw new Error("Club lineup was updated concurrently. Please try again.");
+}
