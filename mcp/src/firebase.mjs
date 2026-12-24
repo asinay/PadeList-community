@@ -238,16 +238,34 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
 
   let pollResponses = [];
   if (activePoll?.id) {
-    const respUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       FIREBASE_PROJECT_ID
-    )}/databases/(default)/documents/poll_responses?pageSize=250`;
-    const respRes = await fetch(respUrl, {
-      headers: { Authorization: `Bearer ${auth.idToken}` },
+    )}/databases/(default)/documents:runQuery`;
+    const respRes = await fetch(queryUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${auth.idToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "poll_responses" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "pollId" },
+              op: "EQUAL",
+              value: { stringValue: String(activePoll.id) },
+            },
+          },
+          limit: 200,
+        },
+      }),
     }).catch(() => null);
     if (respRes?.ok) {
-      const list = await respRes.json();
-      readCounts.mcp_poll_responses = Math.max(1, (list?.documents || []).length);
-      pollResponses = (list?.documents || [])
+      const rows = await respRes.json();
+      const docs = Array.isArray(rows) ? rows.map((r) => r?.document).filter(Boolean) : [];
+      readCounts.mcp_poll_responses = Math.max(1, docs.length);
+      pollResponses = docs
         .map((d) => {
           const f = d.fields || {};
           let choices = {};
