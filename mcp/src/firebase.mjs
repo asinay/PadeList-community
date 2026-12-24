@@ -13,6 +13,31 @@ export function getSessionFilePath() {
   return path.join(os.homedir(), ".padelist-mcp", "session.json");
 }
 
+export function defaultPollConfig() {
+  const now = new Date();
+  const monday = new Date(now);
+  const day = monday.getDay();
+  const diffToMon = day === 0 ? 1 : day === 1 ? 0 : 8 - day;
+  monday.setDate(monday.getDate() + diffToMon);
+  const thursday = new Date(monday);
+  thursday.setDate(monday.getDate() + 3);
+  const fmtDay = (d) =>
+    d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() - 1);
+  const weekId = monday.toISOString().slice(0, 10);
+  return {
+    id: `poll-${weekId}`,
+    title: `Padel Week of ${monday.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+    deadline: `${fmtDay(sunday)} · 6:00 PM ET`,
+    closed: false,
+    slots: [
+      { id: "mon", date: monday.toISOString().slice(0, 10), label: fmtDay(monday), timeWindow: "8:00–9:30 PM", venue: "Padel Boston", capacity: 12 },
+      { id: "thu", date: thursday.toISOString().slice(0, 10), label: fmtDay(thursday), timeWindow: "8:00–9:30 PM", venue: "Padel Boston", capacity: 12 },
+    ],
+  };
+}
+
 export function scopeKeyFor(clubSlug = DEFAULT_CLUB_SLUG, groupSlug = DEFAULT_GROUP_SLUG) {
   const c = String(clubSlug || DEFAULT_CLUB_SLUG).trim().toLowerCase();
   const g = String(groupSlug || DEFAULT_GROUP_SLUG).trim().toLowerCase();
@@ -139,8 +164,42 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     throw new Error("Access denied: your account is not an approved active member of this club.");
   }
 
+  let activePoll = club.activePoll;
+  if (activePoll === undefined) {
+    const pubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/(default)/documents/club_public/${encodeURIComponent(key)}`;
+    let pubRes = await fetch(pubUrl, {
+      headers: { Authorization: `Bearer ${auth.idToken}` },
+    }).catch(() => null);
+    if ((!pubRes || !pubRes.ok) && groupSlug === "padelist") {
+      pubRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          FIREBASE_PROJECT_ID
+        )}/databases/(default)/documents/club_public/${encodeURIComponent(clubSlug)}`,
+        { headers: { Authorization: `Bearer ${auth.idToken}` } }
+      ).catch(() => null);
+    }
+    let hasPublicPoll = false;
+    if (pubRes?.ok) {
+      const pubDoc = await pubRes.json();
+      hasPublicPoll = Boolean(pubDoc?.fields && "activePollJson" in pubDoc.fields);
+      const raw = pubDoc?.fields?.activePollJson?.stringValue;
+      if (raw) {
+        try {
+          activePoll = JSON.parse(raw);
+        } catch {
+          activePoll = null;
+        }
+      }
+    }
+    if (!activePoll && !hasPublicPoll) {
+      activePoll = defaultPollConfig();
+    }
+  }
+
   let pollResponses = [];
-  if (club.activePoll?.id) {
+  if (activePoll?.id) {
     const respUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       FIREBASE_PROJECT_ID
     )}/databases/(default)/documents/poll_responses?pageSize=250`;
@@ -162,6 +221,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
           } catch {}
           return {
             pollId: f.pollId?.stringValue || "",
+            club: f.club?.stringValue || DEFAULT_CLUB_SLUG,
             voterToken: f.voterToken?.stringValue || "",
             voterName: f.voterName?.stringValue || "",
             voterPhone: f.voterPhone?.stringValue || "",
@@ -170,7 +230,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
             updatedAt: f.updatedAt?.stringValue || "",
           };
         })
-        .filter((r) => r.pollId === club.activePoll.id);
+        .filter((r) => r.pollId === activePoll.id && (r.club === key || (groupSlug === "padelist" && r.club === clubSlug)));
     }
   }
 
@@ -190,7 +250,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     games: club.games || [],
     entries: club.entries || [],
     matchLogs: club.matchLogs || [],
-    activePoll: club.activePoll || null,
+    activePoll: activePoll || null,
     pollResponses,
     pollLineups: club.pollLineups || [],
   };

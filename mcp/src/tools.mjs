@@ -192,11 +192,12 @@ export function registerPadeListTools(server, getContext, actions = {}) {
     "get_my_upcoming_games",
     "Get your upcoming locked court lineups and scheduled pickup games.",
     {
-      clubSlug: z.string().optional().describe("Optional club slug (defaults to padel-boston)"),
+      clubSlug: z.string().optional().describe("Optional club slug (defaults to PADELIST_CLUB or padel-boston)"),
+      groupSlug: z.string().optional().describe("Optional group slug (defaults to PADELIST_GROUP or padelist)"),
       includeAllClubGames: z.boolean().optional().describe("Set true to include all club courts/games, not just yours (default false)"),
     },
-    async ({ clubSlug, includeAllClubGames = false }) => {
-      const ctx = await getContext({ clubSlug });
+    async ({ clubSlug, groupSlug, includeAllClubGames = false }) => {
+      const ctx = await getContext({ clubSlug, groupSlug });
       const nowMs = Date.now();
       const upcomingGames = (ctx.games || [])
         .filter((g) => ["booked", "proposed"].includes(g.status) && Date.parse(g.end || g.start) >= nowMs - 3600000)
@@ -258,10 +259,11 @@ export function registerPadeListTools(server, getContext, actions = {}) {
     "get_weekly_poll",
     "Get the active Weekly Poll slots, confirmed/waitlist counts, and whether you have voted.",
     {
-      clubSlug: z.string().optional().describe("Optional club slug (defaults to padel-boston)"),
+      clubSlug: z.string().optional().describe("Optional club slug (defaults to PADELIST_CLUB or padel-boston)"),
+      groupSlug: z.string().optional().describe("Optional group slug (defaults to PADELIST_GROUP or padelist)"),
     },
-    async ({ clubSlug }) => {
-      const ctx = await getContext({ clubSlug });
+    async ({ clubSlug, groupSlug }) => {
+      const ctx = await getContext({ clubSlug, groupSlug });
       if (!ctx.activePoll) {
         return { content: [{ type: "text", text: "No active weekly poll right now." }] };
       }
@@ -308,9 +310,10 @@ export function registerPadeListTools(server, getContext, actions = {}) {
     {
       playerName: z.string().optional().describe("Player name (omit for your own stats)"),
       clubSlug: z.string().optional().describe("Optional club slug"),
+      groupSlug: z.string().optional().describe("Optional group slug"),
     },
-    async ({ playerName, clubSlug }) => {
-      const ctx = await getContext({ clubSlug });
+    async ({ playerName, clubSlug, groupSlug }) => {
+      const ctx = await getContext({ clubSlug, groupSlug });
       let target = ctx.me;
       if (playerName) {
         const res = resolveMemberByName(ctx.members, playerName);
@@ -341,9 +344,10 @@ export function registerPadeListTools(server, getContext, actions = {}) {
       opponentName: z.string().describe("Name of the player to compare against"),
       playerName: z.string().optional().describe("Optional first player (defaults to you)"),
       clubSlug: z.string().optional().describe("Optional club slug"),
+      groupSlug: z.string().optional().describe("Optional group slug"),
     },
-    async ({ opponentName, playerName, clubSlug }) => {
-      const ctx = await getContext({ clubSlug });
+    async ({ opponentName, playerName, clubSlug, groupSlug }) => {
+      const ctx = await getContext({ clubSlug, groupSlug });
       let playerA = ctx.me;
       if (playerName) {
         const resA = resolveMemberByName(ctx.members, playerName);
@@ -390,8 +394,9 @@ export function registerPadeListTools(server, getContext, actions = {}) {
         .boolean()
         .describe("Must be true only after the user explicitly confirmed their availability for these slots"),
       clubSlug: z.string().optional().describe("Optional club slug"),
+      groupSlug: z.string().optional().describe("Optional group slug"),
     },
-    async ({ votes, confirmedWithUser, clubSlug }) => {
+    async ({ votes, confirmedWithUser, clubSlug, groupSlug }) => {
       if (!confirmedWithUser) {
         return {
           content: [
@@ -410,7 +415,7 @@ export function registerPadeListTools(server, getContext, actions = {}) {
       if (!actions.submitPollVote) {
         throw new Error("Poll voting handler is not configured.");
       }
-      const res = await actions.submitPollVote({ clubSlug, votes });
+      const res = await actions.submitPollVote({ clubSlug, groupSlug, votes });
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -426,8 +431,9 @@ export function registerPadeListTools(server, getContext, actions = {}) {
         .boolean()
         .describe("Must be true only after the user explicitly confirmed they want to request or cancel a replacement"),
       clubSlug: z.string().optional().describe("Optional club slug"),
+      groupSlug: z.string().optional().describe("Optional group slug"),
     },
-    async ({ slotId, reason, cancel = false, confirmedWithUser, clubSlug }) => {
+    async ({ slotId, reason, cancel = false, confirmedWithUser, clubSlug, groupSlug }) => {
       if (!confirmedWithUser) {
         return {
           content: [
@@ -441,7 +447,7 @@ export function registerPadeListTools(server, getContext, actions = {}) {
       if (!actions.updateLineupReplacement) {
         throw new Error("Replacement handler is not configured.");
       }
-      const res = await actions.updateLineupReplacement({ clubSlug, slotId, cancel, reason });
+      const res = await actions.updateLineupReplacement({ clubSlug, groupSlug, slotId, cancel, reason });
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
