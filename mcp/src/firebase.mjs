@@ -6,6 +6,8 @@ const FIREBASE_PROJECT_ID = process.env.PADELIST_FIREBASE_PROJECT_ID || "padelis
 const FIREBASE_API_KEY = process.env.PADELIST_FIREBASE_API_KEY || "AIzaSyDGyS8h2ALUco_Q5b7EMTIg2a5-NIF2978";
 const DEFAULT_CLUB_SLUG = process.env.PADELIST_CLUB || "padel-boston";
 const DEFAULT_GROUP_SLUG = process.env.PADELIST_GROUP || "padelist";
+const CONTEXT_CACHE_TTL_MS = 30_000;
+const contextCache = new Map();
 
 export function getSessionFilePath() {
   return path.join(os.homedir(), ".padelist-mcp", "session.json");
@@ -95,9 +97,14 @@ export async function getValidAuthSession() {
   };
 }
 
-export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug = DEFAULT_GROUP_SLUG } = {}) {
+export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug = DEFAULT_GROUP_SLUG, force = false } = {}) {
   const auth = await getValidAuthSession();
   const key = scopeKeyFor(clubSlug, groupSlug);
+  const cacheKey = `${key}::${auth.email || auth.localId}`;
+  const cached = !force ? contextCache.get(cacheKey) : null;
+  if (cached && Date.now() - cached.savedAt < CONTEXT_CACHE_TTL_MS) {
+    return cached.value;
+  }
   const clubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     FIREBASE_PROJECT_ID
   )}/databases/(default)/documents/clubs/${encodeURIComponent(key)}`;
@@ -175,7 +182,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     level: m.level,
   }));
 
-  return {
+  const result = {
     clubSlug,
     groupSlug,
     me: { id: me.id, name: me.name, role: me.role, level: me.level },
@@ -187,6 +194,8 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     pollResponses,
     pollLineups: club.pollLineups || [],
   };
+  contextCache.set(cacheKey, { savedAt: Date.now(), value: result });
+  return result;
 }
 
 export async function submitPollVote({
@@ -284,6 +293,7 @@ export async function submitPollVote({
   if (!pingRes.ok) {
     throw new Error(`Could not save poll ping (HTTP ${pingRes.status}).`);
   }
+  contextCache.clear();
 
   return {
     pollId,
@@ -391,6 +401,7 @@ export async function updateLineupReplacement({
     if (!patchRes.ok) {
       throw new Error(`Could not update replacement request (HTTP ${patchRes.status}).`);
     }
+    contextCache.clear();
 
     return {
       slotId: lineup.slotId,
