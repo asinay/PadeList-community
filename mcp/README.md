@@ -44,6 +44,7 @@ Add this to your MCP config (e.g., Claude Desktop `claude_desktop_config.json`, 
 
 - **`PADELIST_CLUB`**: Your club slug from the URL (defaults to `"padel-boston"`).
 - **`PADELIST_GROUP`**: Your group slug from the URL (defaults to `"padelist"`).
+- **`PADELIST_NO_TELEMETRY`**: Optional — set `"1"` to opt out of aggregate Firestore read-count telemetry.
 - **Windows paths:** Use forward slashes (`"C:/path/to/PadeList-community/mcp/src/index.mjs"`) or escaped backslashes (`"C:\\\\path\\\\..."`) in JSON.
 
 ## 3. Verify & Test

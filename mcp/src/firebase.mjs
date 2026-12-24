@@ -8,6 +8,40 @@ const DEFAULT_CLUB_SLUG = process.env.PADELIST_CLUB || "padel-boston";
 const DEFAULT_GROUP_SLUG = process.env.PADELIST_GROUP || "padelist";
 const CONTEXT_CACHE_TTL_MS = 30_000;
 const contextCache = new Map();
+let lastMcpTelemetryAt = 0;
+
+function reportMcpReads(auth, clubSlug, byCollection, cacheHits) {
+  if (process.env.PADELIST_NO_TELEMETRY === "1") return;
+  const totalReads = Object.values(byCollection).reduce((s, n) => s + n, 0);
+  if (totalReads === 0 && cacheHits === 0) return;
+  if (totalReads === 0 && Date.now() - lastMcpTelemetryAt < 60_000) return;
+  lastMcpTelemetryAt = Date.now();
+  const fsStr = (v) => ({ stringValue: String(v || "") });
+  fetch(
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/(default)/documents/client_errors`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(auth?.idToken ? { Authorization: `Bearer ${auth.idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        fields: {
+          source: fsStr("read_telemetry"),
+          code: fsStr("mcp_reads"),
+          message: fsStr(`${totalReads} reads (${cacheHits} cached)`),
+          route: fsStr("mcp"),
+          clubSlug: fsStr(clubSlug),
+          userEmail: fsStr(auth?.email || ""),
+          detail: fsStr(JSON.stringify({ totalReads, cacheHits, byCollection }).slice(0, 500)),
+          createdAt: fsStr(new Date().toISOString()),
+        },
+      }),
+    }
+  ).catch(() => {});
+}
 
 export function getSessionFilePath() {
   return path.join(os.homedir(), ".padelist-mcp", "session.json");
@@ -128,8 +162,10 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
   const cacheKey = `${key}::${auth.email || auth.localId}`;
   const cached = !force ? contextCache.get(cacheKey) : null;
   if (cached && Date.now() - cached.savedAt < CONTEXT_CACHE_TTL_MS) {
+    reportMcpReads(auth, clubSlug, {}, 1);
     return cached.value;
   }
+  const readCounts = {};
   const clubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     FIREBASE_PROJECT_ID
   )}/databases/(default)/documents/clubs/${encodeURIComponent(key)}`;
@@ -149,6 +185,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     throw new Error(`Could not load club "${clubSlug}" (HTTP ${clubRes.status}).`);
   }
   const clubDoc = await clubRes.json();
+  readCounts.mcp_clubs = 1;
   const payloadStr = clubDoc?.fields?.payload?.stringValue;
   if (!payloadStr) {
     throw new Error(`Club "${clubSlug}" has no data.`);
@@ -182,6 +219,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     }
     let hasPublicPoll = false;
     if (pubRes?.ok) {
+      readCounts.mcp_club_public = 1;
       const pubDoc = await pubRes.json();
       hasPublicPoll = Boolean(pubDoc?.fields && "activePollJson" in pubDoc.fields);
       const raw = pubDoc?.fields?.activePollJson?.stringValue;
@@ -208,6 +246,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     }).catch(() => null);
     if (respRes?.ok) {
       const list = await respRes.json();
+      readCounts.mcp_poll_responses = Math.max(1, (list?.documents || []).length);
       pollResponses = (list?.documents || [])
         .map((d) => {
           const f = d.fields || {};
@@ -255,6 +294,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     pollLineups: club.pollLineups || [],
   };
   contextCache.set(cacheKey, { savedAt: Date.now(), value: result });
+  reportMcpReads(auth, clubSlug, readCounts, 0);
   return result;
 }
 
