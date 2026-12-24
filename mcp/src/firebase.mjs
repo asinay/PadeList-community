@@ -6,9 +6,38 @@ const FIREBASE_PROJECT_ID = process.env.PADELIST_FIREBASE_PROJECT_ID || "padelis
 const FIREBASE_API_KEY = process.env.PADELIST_FIREBASE_API_KEY || "AIzaSyDGyS8h2ALUco_Q5b7EMTIg2a5-NIF2978";
 const DEFAULT_CLUB_SLUG = process.env.PADELIST_CLUB || "padel-boston";
 const DEFAULT_GROUP_SLUG = process.env.PADELIST_GROUP || "padelist";
-const CONTEXT_CACHE_TTL_MS = 30_000;
+const CONTEXT_CACHE_TTL_MS = 120_000;
+const DAILY_REFRESH_LIMIT = Math.max(10, Number(process.env.PADELIST_DAILY_LIMIT || 60));
 const contextCache = new Map();
 let lastMcpTelemetryAt = 0;
+
+export function getUsageFilePath() {
+  return path.join(os.homedir(), ".padelist-mcp", "usage.json");
+}
+
+function consumeDailyRefreshQuota() {
+  const file = getUsageFilePath();
+  const today = new Date().toISOString().slice(0, 10);
+  let state = { date: today, count: 0 };
+  try {
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed?.date === today && Number.isFinite(parsed.count)) {
+        state.count = parsed.count;
+      }
+    }
+  } catch {}
+  if (state.count >= DAILY_REFRESH_LIMIT) {
+    throw new Error(
+      `Daily assistant refresh limit reached (${DAILY_REFRESH_LIMIT}/day). Cached data remains available, and your quota resets at midnight UTC.`
+    );
+  }
+  state.count += 1;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(state, null, 2), { mode: 0o600 });
+  } catch {}
+}
 
 function reportMcpReads(auth, clubSlug, byCollection, cacheHits) {
   if (process.env.PADELIST_NO_TELEMETRY === "1") return;
@@ -165,6 +194,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     reportMcpReads(auth, clubSlug, {}, 1);
     return cached.value;
   }
+  consumeDailyRefreshQuota();
   const readCounts = {};
   const clubUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     FIREBASE_PROJECT_ID
