@@ -265,12 +265,31 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
       activePoll = defaultPollConfig();
     }
   }
+  const extraPolls = Array.isArray(club.extraPolls) ? club.extraPolls : [];
+  const allOpenPolls = [activePoll, ...extraPolls].filter(Boolean);
+  const openPollIds = Array.from(new Set(allOpenPolls.map((p) => String(p.id))));
 
   let pollResponses = [];
-  if (activePoll?.id) {
+  if (openPollIds.length > 0) {
     const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       FIREBASE_PROJECT_ID
     )}/databases/(default)/documents:runQuery`;
+    const where =
+      openPollIds.length === 1
+        ? {
+            fieldFilter: {
+              field: { fieldPath: "pollId" },
+              op: "EQUAL",
+              value: { stringValue: openPollIds[0] },
+            },
+          }
+        : {
+            fieldFilter: {
+              field: { fieldPath: "pollId" },
+              op: "IN",
+              value: { arrayValue: { values: openPollIds.slice(0, 10).map((id) => ({ stringValue: id })) } },
+            },
+          };
     const respRes = await fetch(queryUrl, {
       method: "POST",
       headers: {
@@ -280,13 +299,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: "poll_responses" }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: "pollId" },
-              op: "EQUAL",
-              value: { stringValue: String(activePoll.id) },
-            },
-          },
+          where,
           limit: 200,
         },
       }),
@@ -317,7 +330,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
             updatedAt: f.updatedAt?.stringValue || "",
           };
         })
-        .filter((r) => r.pollId === activePoll.id && (r.club === key || (groupSlug === "padelist" && r.club === clubSlug)));
+        .filter((r) => openPollIds.includes(r.pollId) && (r.club === key || (groupSlug === "padelist" && r.club === clubSlug)));
     }
   }
 
@@ -338,6 +351,7 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
     entries: club.entries || [],
     matchLogs: club.matchLogs || [],
     activePoll: activePoll || null,
+    extraPolls,
     pollResponses,
     pollLineups: club.pollLineups || [],
   };
@@ -349,13 +363,17 @@ export async function loadClubContext({ clubSlug = DEFAULT_CLUB_SLUG, groupSlug 
 export async function submitPollVote({
   clubSlug = DEFAULT_CLUB_SLUG,
   groupSlug = DEFAULT_GROUP_SLUG,
+  pollId: requestedPollId,
   votes,
 } = {}) {
   const auth = await getValidAuthSession();
   const ctx = await loadClubContext({ clubSlug, groupSlug });
-  const poll = ctx.activePoll;
+  const allOpen = [ctx.activePoll, ...(ctx.extraPolls || [])].filter(Boolean);
+  const poll = requestedPollId
+    ? allOpen.find((p) => p.id === requestedPollId)
+    : ctx.activePoll || allOpen[0];
   if (!poll || !poll.id) {
-    throw new Error("No active weekly poll right now.");
+    throw new Error(requestedPollId ? `Open poll "${requestedPollId}" not found.` : "No active weekly poll right now.");
   }
   if (poll.closed) {
     throw new Error("This weekly poll is already closed.");
@@ -371,7 +389,9 @@ export async function submitPollVote({
   }
 
   const existing = (ctx.pollResponses || []).find(
-    (r) => String(r.voterName || "").trim().toLowerCase() === String(ctx.me.name || "").trim().toLowerCase()
+    (r) =>
+      r.pollId === pollId &&
+      String(r.voterName || "").trim().toLowerCase() === String(ctx.me.name || "").trim().toLowerCase()
   );
   const voterToken =
     existing?.voterToken ||

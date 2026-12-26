@@ -143,4 +143,10 @@ for (const rel of ["README.md", "test.mjs", "src/index.mjs", "src/tools.mjs", "s
   }
 }
 
-console.log("PASS: mcp tools stats, H2H, my upcoming games filtering, poll voting, replacements, bug/feature reporting, doc-sync, and privacy guards.");
+// Guard 3: Schema-sync — key club poll/match fields in app/ must also be handled in mcp/src/firebase.mjs
+const mcpFirebaseText = fs.readFileSync(path.join(import.meta.dirname, "src", "firebase.mjs"), "utf8");
+for (const field of ["activePoll", "extraPolls", "pollLineups", "matchLogs"]) {
+  assert.ok(mcpFirebaseText.includes(field), `mcp/src/firebase.mjs must handle club field "${field}"`);
+}
+
+console.log("PASS: mcp tools stats, H2H, my upcoming games filtering, poll voting, replacements, bug/feature reporting, doc-sync, schema-sync, and privacy guards.");

@@ -264,37 +264,44 @@ export function registerPadeListTools(server, getContext, actions = {}) {
     },
     async ({ clubSlug, groupSlug }) => {
       const ctx = await getContext({ clubSlug, groupSlug });
-      if (!ctx.activePoll) {
+      const allOpen = [ctx.activePoll, ...(ctx.extraPolls || [])].filter(Boolean);
+      if (!allOpen.length) {
         return { content: [{ type: "text", text: "No active weekly poll right now." }] };
       }
-      const myVote = (ctx.pollResponses || []).find((r) => norm(r.voterName) === norm(ctx.me.name));
-      const slots = (ctx.activePoll.slots || []).map((s) => {
-        const q = dedupeAndQueueSlot(ctx.pollResponses, s.id, s.capacity || 12);
+      const formatPoll = (p) => {
+        const resps = (ctx.pollResponses || []).filter((r) => !r.pollId || r.pollId === p.id);
+        const myVote = resps.find((r) => norm(r.voterName) === norm(ctx.me.name));
         return {
-          id: s.id,
-          label: s.label,
-          timeWindow: s.timeWindow,
-          capacity: s.capacity || 12,
-          myAnswer: myVote?.choices?.[s.id] || null,
-          confirmedCount: q.confirmed.length,
-          waitlistCount: q.waitlist.length,
-          maybeCount: q.maybe.length,
-          confirmedPlayers: q.confirmed.map((r) => r.voterName),
-          waitlistPlayers: q.waitlist.map((r) => r.voterName),
+          pollId: p.id,
+          title: p.title,
+          closed: !!p.closed,
+          deadline: p.deadline || null,
+          myVoted: Boolean(myVote),
+          slots: (p.slots || []).map((s) => {
+            const q = dedupeAndQueueSlot(resps, s.id, s.capacity || 12);
+            return {
+              id: s.id,
+              label: s.label,
+              timeWindow: s.timeWindow,
+              capacity: s.capacity || 12,
+              myAnswer: myVote?.choices?.[s.id] || null,
+              confirmedCount: q.confirmed.length,
+              waitlistCount: q.waitlist.length,
+              maybeCount: q.maybe.length,
+              confirmedPlayers: q.confirmed.map((r) => r.voterName),
+              waitlistPlayers: q.waitlist.map((r) => r.voterName),
+            };
+          }),
         };
-      });
+      };
+      const primary = formatPoll(allOpen[0]);
+      const extraPolls = allOpen.slice(1).map(formatPoll);
       return {
         content: [
           {
             type: "text",
             text: JSON.stringify(
-              {
-                title: ctx.activePoll.title,
-                closed: !!ctx.activePoll.closed,
-                deadline: ctx.activePoll.deadline || null,
-                myVoted: Boolean(myVote),
-                slots,
-              },
+              extraPolls.length ? { ...primary, extraPolls } : primary,
               null,
               2
             ),
@@ -393,10 +400,11 @@ export function registerPadeListTools(server, getContext, actions = {}) {
       confirmedWithUser: z
         .boolean()
         .describe("Must be true only after the user explicitly confirmed their availability for these slots"),
+      pollId: z.string().optional().describe("Optional pollId when multiple polls are open (defaults to primary active poll)"),
       clubSlug: z.string().optional().describe("Optional club slug"),
       groupSlug: z.string().optional().describe("Optional group slug"),
     },
-    async ({ votes, confirmedWithUser, clubSlug, groupSlug }) => {
+    async ({ votes, confirmedWithUser, pollId, clubSlug, groupSlug }) => {
       if (!confirmedWithUser) {
         return {
           content: [
@@ -415,7 +423,7 @@ export function registerPadeListTools(server, getContext, actions = {}) {
       if (!actions.submitPollVote) {
         throw new Error("Poll voting handler is not configured.");
       }
-      const res = await actions.submitPollVote({ clubSlug, groupSlug, votes });
+      const res = await actions.submitPollVote({ clubSlug, groupSlug, pollId, votes });
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
